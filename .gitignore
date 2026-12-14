@@ -1,0 +1,11 @@
+# Dependencies come from the DSH profile, never from the repository
+node_modules/
+pnpm-lock.yaml
+
+# Local logs, diagnostics and editor noise
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

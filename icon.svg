@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="Segmented compaction">
+  <rect width="32" height="32" rx="8" fill="#1b2330"/>
+  <!-- Three segments: many lines at the top compress into fewer, denser lines. -->
+  <g stroke="#4f9cff" stroke-width="2" stroke-linecap="round">
+    <path d="M7 7h13"/>
+    <path d="M7 11h18"/>
+    <path d="M7 15h9"/>
+  </g>
+  <g stroke="#7ee0c4" stroke-width="2" stroke-linecap="round">
+    <path d="M7 21h18"/>
+    <path d="M7 25h12"/>
+  </g>
+  <circle cx="25" cy="15" r="2" fill="#ffd66b"/>
+</svg>
