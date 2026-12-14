@@ -1,185 +1,103 @@
 # better-dsh-compact
 
-A [DeepSeek Harness](https://github.com/deepseek-ai/dsh) bundle that replaces the
-shipped compaction summarizer with a three-section checkpoint, adds a
-note-taking `/better-compact` command, and asks before an automatic compaction
-runs.
+**上下文一压缩，agent 就像换了个人**：你亲口说过的那句「这个文件不要动」它记不起来了，前面被否掉的路它又走了一遍，只剩一句「用户想做一个 X」。
 
-The shipped backend summarizes a conversation into an eight-section portrait of
-the whole session. That shape globalizes: it says what the session was about, not
-what any particular turn decided. This bundle replaces it with:
+[English](README.en.md) · 中文
 
-| Section | Covers | Shape |
+DeepSeek Harness 自带的压缩后端，会把整场会话压成一份八段式画像——主要请求、关键概念、文件、错误、待办、当前进展、下一步。这个形状是「全局概括」：它回答的是**这场会话在聊什么**，不是**上一轮到底决定了什么**。所以中段一定丢——哪条路试过不行、哪句约束是原话、某个文件为什么那么改，全在「关键概念」之外。
+
+这个插件把那套摘要换成分段检查点。压缩之后，读摘要的那个 agent 拿到的还是同一场对话的骨架：
+
+| 段 | 覆盖范围 | 写法 |
 |---|---|---|
-| `## EVENTS` | a span that was **already compacted** (the previous checkpoint) | one sentence per event, one event covering several turns |
-| `## PROCESS` | **every raw turn since the last compaction** | per turn: User 30–100 / Agent ~500 / Answer ~200 tokens |
-| `## ANCHORS` | facts that outlive a turn | core thesis / core intent / key files / constraints / rejected approaches |
+| `## EVENTS` | 已经被上一次压缩吃掉的历史 | 一条一句，一条事件跨好几轮，不写成单个动作 |
+| `## PROCESS` | 上次压缩以来的**每一轮** | 每轮三块：用户（30–100 token）、助手、答案；不丢轮、不合并轮 |
+| `## ANCHORS` | 跨轮不变的东西 | 核心论点 / 核心意图 / 关键文件及当前状态 / 硬约束 / 被否掉的方案 |
 
-Prose is written in English; anything quoted from the conversation keeps its
-original wording. One model call produces the whole checkpoint.
+正文用英文写，**凡是引用会话里的原话就保持原样**——中文指令还是中文。一次模型调用产出整份检查点，压缩比默认 1:18。
 
-## What you get
+## 装完会多出的东西
 
-- **Segmented checkpoints** — the three-section summary above, sized against the
-  region it replaces. Default target ratio 1:18, clamped to `[15, 20]`; the budget
-  is `clamp(regionTokens / targetRatio, minSummaryTokens, 0.9 × maxTokens)`.
-- **`/better-compact [note]`** — runs beside the shipped `/compact` (which stays
-  registered and untouched) and carries an optional note for the summarizer. The
-  command's result row is expandable and shows the checkpoint it just produced.
-  (The Web UI renders its dedicated compaction card only for a command literally
-  named `compact`, so a generic command row is how this one becomes readable.)
-- **Ask before compacting** — before an automatic pass, one card asks whether to
-  compact now and what the summarizer should be reminded of. The wait is
-  `askTimeoutMs` (60 s). Only an explicit "later" postpones the pass; a timeout,
-  a skipped question, or no window all continue with compaction and no note,
-  because not compacting is what overflows the window.
-- **Stall watchdog and retry** — a provider's own stream idle timeout is measured
-  in minutes. This backend watches the stream itself: a long wait for the first
-  byte (`firstTokenTimeoutMs`, default 180 s) is tolerated, a silence after the
-  stream started (`stallTimeoutMs`, default 60 s) is treated as a stall, and the
-  summarization is retried (`stallRetries`, default 2). A cancellation from the
-  turn is never retried.
-- **Run log** — one JSON record per attempt in `~/.dsh/better-compact-runs.jsonl`:
-  region size, budget, time to first chunk, chunk count, longest gap, duration,
-  outcome. Compaction failures used to leave no evidence anywhere.
+- **三段式检查点**：上面那套。预算按被替换区域的 token 数算（`clamp(区域/18, 1200, 0.9 × maxTokens)`），不是写死的固定长度。
+- **`/better-compact [备注]`**：官方的 `/compact` 原样保留、没被冒名顶替。新命令可以带一句话给摘要器——「重点是那三个被拒的方案，别丢」。命令结果行是可展开的，里面就是刚刚产出的检查点。
+- **自动压缩前先问一句**：弹一张卡，两个问题一起问——现在压还是稍后再说、有没有要提醒摘要器的。等 60 秒。只有明确选「稍后再说」才推迟；超时、跳过、没有窗口，一律照压并照常不带备注——**不压缩才会爆窗**，这个默认值是故意的。
+- **卡住会自己重试**：服务商自己的空闲超时是按分钟算的，等于把「卡住」和「想得久」混为一谈。这里自己看流：首字节等 180 秒（prefill 大是真的慢，不该被杀），流开始之后沉默 60 秒就判卡死，然后重试，最多 2 次。用户主动取消的回合，永不重试。
+- **失败会留下证据**：每次尝试往 `~/.dsh/better-compact-runs.jsonl` 写一行——区域多大、预算是多少、首字多久、最长间隔、耗时、结果。以前压缩失败是不留痕迹的。
 
-## Install
+## 安装
 
-Requires DeepSeek Harness desktop **0.3.0-rc.1** (the bundle patch restates that
-version's preset plugin lists — see [Limits](#limits)).
+要求 DeepSeek Harness 桌面版 **0.3.0-rc.1**（补丁里重述了那个版本的预设插件清单，见下面的「边界」）。
 
 ```powershell
-gh repo clone Gavin-aa/better-dsh-compact
+git clone https://github.com/Gavin-aa/better-dsh-compact
 ```
 
-Then in DSH: **Plugins → Add plugin →** choose the cloned directory. Or from an
-agent session:
+然后在 DSH 里 **插件 → 添加插件**，选克隆下来的目录；或者在会话里让 agent 装：
 
 ```
-plugin_manager  action=install_bundle  target=<path to the cloned directory>
+plugin_manager  action=install_bundle  target=<克隆下来的目录>
 plugin_manager  action=set_bundle      target=better-dsh-compact  enabled=true
 ```
 
-`install_bundle` installs the package and `set_bundle` adds it to
-`dsh.profile.bundles`; a bundle that is only a dependency contributes nothing.
-Then **restart DSH**: the patch is picked up live, but the host imports plugin
-modules once and keeps them in its ESM cache, so a fresh JavaScript generation
-needs a restart.
+两步都要：`install_bundle` 只是把包装上，`set_bundle` 才把它加进 `dsh.profile.bundles`；只当一个依赖装进去，它什么都不做。
 
-On a development checkout Node resolves a symlinked package by its real path, so
-the directory needs its own `node_modules` linked to the profile's installed
-packages:
+**装完要重启 DSH。** 补丁文件是热更新的，但宿主把插件模块 import 进来后一直留在 ESM 缓存里——新代码要一个新进程。这一点不重启是看不出来的，只会觉得「怎么没反应」。
+
+## 配置
+
+压缩阈值和保留策略归基座引擎（`compaction-basic`），下面是插件带的预设里用的值：
+
+| 键 | 值 | 含义 |
+|---|---|---|
+| `thresholdRatio` | `0.30` | 实测请求到窗口 30% 就压 |
+| `retainRatio` | `0.02` | 最新 2% 的窗口逐字保留 |
+| `maxTokens` | `20000` | 摘要输出上限，动态预算最多用掉 90% |
+| `auto` | `true` | 压力到达时自动压缩 |
+
+这个后端自己管的键：
+
+| 键 | 默认 | 含义 |
+|---|---|---|
+| `targetRatio` | `18` | 目标压缩比，接受范围 `[15, 20]` |
+| `minSummaryTokens` | `1200` | 动态预算的下限 |
+| `askBeforeCompact` | `true` | 自动压缩前问一句 |
+| `askTimeoutMs` | `60000` | 那句问话等多久 |
+| `declineCooldownMs` | `60000` | 选了「稍后再说」之后压制多久不再问 |
+| `runLog` | `true` | 每次尝试写一行记录 |
+| `firstTokenTimeoutMs` | `180000` | 等首字节的上限 |
+| `stallTimeoutMs` | `60000` | 两个 chunk 之间允许的最长沉默 |
+| `stallRetries` | `2` | 卡死/传输失败后的重试次数，`0`–`5` |
+
+token 是数出来的，不是估的：以服务商回报的 usage 为准，**缓存命中的输入也算进去**。
+
+## 它是怎么接上去的
+
+`package.json` 声明 `dsh.bundle.patch`，`cordis.patch.yml` 就是全部接线：
+
+- 插入一个 Host 行 `better-compact-host`（名字是 `better-dsh-compact`，本身是个空模块，引擎按预设挂）；
+- 覆盖出厂的四套预设 `standard`、`ptc`、`minimal`、`cordis`：每份声明原样重述一遍插件列表，只改两处——`compaction-basic` 换成 `better-dsh-compact/engine`，工具结果裁剪器从组里去掉。
+
+为什么要重述而不能原地改：出厂声明在只读的 `app.asar` 里，而运行期改声明会被注册表拒（同一个预设 id 不能注册第二次）。工具结果裁剪器必须一起去掉——基座引擎通过 `ctx.get('toolResultPruner')` 读它，它会在摘要器看到之前把工具结果截短。
+
+引擎本体继承 `BasicCompactionEngine`，只覆写三个方法：`summarize()`（三段式指令、按比例算预算、一次调用）、`compactRegion()`（自动触发都从这里过，问一句、装备注）、`streamSummary()`（两段式看门狗 + 重试）。触发策略、保留、事务、压缩锁、收缩保护都还在基类手里，没有重写。
+
+## 边界
+
+- **只覆盖四个预设**：`standard`、`ptc`、`minimal`、`cordis`。profile 里别的预设照旧用官方后端；由别的插件在内存里派生出来的预设（比如 `dsh-custom-preset`）挂不上 Loader 行，得自己在它那边传 `compactionBackend`。
+- **版本钉在 0.3.0-rc.1**。覆盖行里重述的是那个版本的预设插件清单，DSH 升级后如果改名或增删了包，这份声明就会失效，用到它的会话直接起不来，而且报错很笼统。升级前先按新 `app.asar` 同步一遍清单。
+- **校验只警告，不中断**：`validateSummary` 会把缺段、顺序不对、超预算写进日志，但不会让这次压缩失败。
+- **费用跟着区域走**：从没压过的会话，第一次压缩等于让模型读一遍全部历史，慢是正常的。卡死是重试，不是续传——被放弃的那次什么都不产出，下一次从头开始。
+- **`/better-compact` 不问**：命令参数就是备注。
+
+## 验证
 
 ```powershell
-New-Item -ItemType Junction -Path .\node_modules `
-  -Target "$env:USERPROFILE\.dsh\profiles\node_modules"
+npm test                # 57 个单元测试，跑纯函数模块
+npm run test:approval   # 21 项行为检查，直接驱动真引擎方法
+npm run smoke           # 11 项加载检查，对着装好的基座引擎
+npm run verify          # 以上全部
 ```
 
-## Configuration
-
-Base-engine keys, validated by `compaction-basic` (values used by the bundled
-preset overrides):
-
-| Key | Value | Meaning |
-|---|---|---|
-| `thresholdRatio` | `0.30` | compact when the measured request reaches 30% of the window |
-| `retainRatio` | `0.02` | keep the newest 2% of the window verbatim |
-| `maxTokens` | `20000` | summary output cap; the dynamic budget may use up to 90% of it |
-| `auto` | `true` | automatic pressure compaction |
-| `compactionRetries` / `maxOverflowRetries` | `1` | retry budgets of the base engine |
-
-Keys owned by this backend:
-
-| Key | Default | Meaning |
-|---|---|---|
-| `targetRatio` | `18` | desired compression ratio, accepted range `[15, 20]` |
-| `minSummaryTokens` | `1200` | floor for the dynamic budget |
-| `askBeforeCompact` | `true` | ask before an automatic compaction |
-| `askTimeoutMs` | `60000` | how long that question waits before compaction proceeds without a note |
-| `declineCooldownMs` | `60000` | how long an explicit "later" suppresses asking again |
-| `runLog` | `true` | append one record per summarization attempt to `~/.dsh/better-compact-runs.jsonl` |
-| `firstTokenTimeoutMs` | `180000` | how long a summary stream may go without its first chunk |
-| `stallTimeoutMs` | `60000` | how long a gap between chunks may last before the attempt is abandoned |
-| `stallRetries` | `2` | retries after a stall or transport failure, `0`–`5` |
-
-The measurement is anchored on the provider's reported usage, cached input
-included. When a region is compacted, the summarizer reads the whole region in one
-call.
-
-## How it is wired
-
-`package.json` declares `dsh.bundle.patch`; `cordis.patch.yml` is the whole
-composition:
-
-- it inserts one Host row, `better-compact-host`, named `better-dsh-compact`
-  (an inert module — the engine is mounted per preset);
-- it overrides the four shipped agent presets `standard`, `ptc`, `minimal`,
-  `cordis`: each declaration is restated with its full plugin list and exactly two
-  changes — `compaction-basic` becomes `better-dsh-compact/engine`, and the
-  tool-result pruner is dropped from the group.
-
-The override exists because a shipped declaration lives inside `app.asar` and a
-declaration cannot be changed in place at runtime (the registry rejects a second
-registration of the same preset id). Do not mount `tool-result-pruner` in the
-group: the base engine reads it through `ctx.get('toolResultPruner')`, and it
-truncates tool results before the summarizer sees them.
-
-`lib/index.js` extends `BasicCompactionEngine` from
-`@deepseek-ai/dsh-compaction-basic` and overrides only:
-
-| Method | Why |
-|---|---|
-| `summarize()` | three-section instruction, ratio-targeted budget, one call, retry without tool schemas when the model answers with a tool call |
-| `compactRegion()` | the one place both automatic triggers pass through; asks the user and installs a pending note before the base engine reads it |
-| `streamSummary()` | two-phase idle watchdog and retry around `ctx.llm.stream()` |
-
-Trigger policy, retention, transactions, the compaction lock and the shrink guard
-stay with the base engine.
-
-## Files
-
-```
-lib/index.js       the engine (extends BasicCompactionEngine)
-lib/prompt.js      instruction, budget math (pure, no DSH imports)
-lib/validate.js    output validation — warns, never fails a compaction (pure)
-lib/approval.js    questions and answer policy for the pre-compaction ask (pure)
-lib/stall.js       retry policy and stream statistics (pure)
-lib/command.js     /better-compact
-lib/host.js        inert Host row so the package manifest resolves
-diagnose.js        read-only host diagnostic (optional, dev)
-cordis.patch.yml   bundle patch: Host row + four preset overrides
-locale/, icon.svg  Plugin Manager display metadata
-docs/DETAIL.md     the detail page shown in Plugin Manager
-test/              node:test unit tests + behavioural and load checks
-```
-
-## Verify
-
-```powershell
-npm test            # 57 unit tests over the pure modules
-npm run test:approval   # 21 behavioural checks driving the real engine methods
-npm run smoke       # 11 load checks against the installed base engine
-npm run verify      # all three
-```
-
-## Limits
-
-- **Preset coverage.** Only `standard`, `ptc`, `minimal` and `cordis` are
-  overridden. Other presets in the profile keep the shipped backend. Presets
-  derived in memory by another plugin (for example `dsh-custom-preset`) cannot be
-  reached by a Loader row and need the same configuration passed through their own
-  `compactionBackend` block.
-- **Version pinning.** The overrides restate the shipped preset plugin lists of
-  DSH 0.3.0-rc.1. When a DSH upgrade renames or adds a package in those presets,
-  the restated declaration becomes invalid and sessions using it fail to start
-  with a generic error. Re-sync the lists from the new `app.asar` before upgrading.
-- **Validation is advisory.** `validateSummary` reports missing sections, a wrong
-  order, or an over-budget summary in the run log; it never fails a compaction.
-- **Cost follows region size.** A session that has never been compacted asks one
-  model call to read its entire history. A stalling provider is retried, not
-  resumed: an abandoned attempt produces nothing and the next attempt starts over.
-- **`/better-compact` does not ask** — the command argument is the note.
-
-## License
+## 许可
 
 MIT
