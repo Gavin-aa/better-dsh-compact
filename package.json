@@ -40,5 +40,14 @@
   "peerDependencies": {
     "@deepseek-ai/dsh-compaction-basic": "*",
     "@deepseek-ai/dsh-llm": "*"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Gavin-aa/better-dsh-compact.git"
+  },
+  "homepage": "https://github.com/Gavin-aa/better-dsh-compact#readme",
+  "bugs": {
+    "url": "https://github.com/Gavin-aa/better-dsh-compact/issues"
+  },
+  "license": "MIT"
 }
