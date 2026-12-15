@@ -24,7 +24,7 @@ test('resolveOwnConfig applies defaults', () => {
   assert.deepEqual(resolveOwnConfig({}), {
     targetRatio: 18,
     minSummaryTokens: 1200,
-    askBeforeCompact: true,
+    askBeforeCompact: false,
     askTimeoutMs: 60_000,
     declineCooldownMs: 60_000,
     runLog: true,

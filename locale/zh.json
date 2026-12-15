@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "分段压缩",
-    "description": "把默认的八段式摘要换成三段式检查点（EVENTS / PROCESS / ANCHORS），逐轮保留决策过程；并提供 /better-compact，可附带一段给摘要器的备注。",
+    "description": "把默认的八段式摘要换成三段式检查点（EVENTS / PROCESS / ANCHORS），逐轮保留决策过程；输入框里每个会话一个自动压缩开关，到阈值直接压不再打断，关掉就只留手动 /better-compact（可带备注）。",
     "detail": "docs/DETAIL.md"
   }
 }

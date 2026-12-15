@@ -1,10 +1,10 @@
 {
   "name": "better-dsh-compact",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engines": {
     "dsh": ">=0.3.0-rc.1 <0.4.0-0"
   },
-  "description": "Segmented compaction backend for DeepSeek Harness: EVENTS + PROCESS + ANCHORS checkpoints, plus /better-compact with an optional note",
+  "description": "Segmented compaction backend for DeepSeek Harness: EVENTS + PROCESS + ANCHORS checkpoints, a per-session auto-compaction switch in the composer, and /better-compact with an optional note",
   "type": "module",
   "main": "lib/host.js",
   "exports": {
@@ -12,6 +12,9 @@
     "./engine": "./lib/index.js",
     "./command": "./lib/command.js",
     "./approval": "./lib/approval.js",
+    "./switches": "./lib/switches.js",
+    "./route": "./lib/route.js",
+    "./client": "./client.js",
     "./diagnose": "./diagnose.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
@@ -20,6 +23,7 @@
   },
   "files": [
     "lib",
+    "client.js",
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
@@ -28,13 +32,21 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
     }
   },
   "scripts": {
-    "test": "node --test test/prompt.test.js test/validate.test.js test/config.test.js test/approval.test.js test/stall.test.js",
-    "smoke": "node test/load-smoke.mjs",
+    "test": "node --test test/prompt.test.js test/validate.test.js test/config.test.js test/approval.test.js test/stall.test.js test/switches.test.js test/route.test.js",
     "test:approval": "node test/approval-engine.mjs",
-    "verify": "node --test test/prompt.test.js test/validate.test.js test/config.test.js test/approval.test.js test/stall.test.js && node test/approval-engine.mjs && node test/load-smoke.mjs"
+    "test:switch": "node test/auto-switch.mjs",
+    "smoke": "node test/load-smoke.mjs",
+    "verify": "npm test && node test/approval-engine.mjs && node test/auto-switch.mjs && node test/load-smoke.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-compaction-basic": "*",

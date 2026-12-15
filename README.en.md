@@ -2,8 +2,8 @@
 
 A [DeepSeek Harness](https://github.com/deepseek-ai/dsh) bundle that replaces the
 shipped compaction summarizer with a three-section checkpoint, adds a
-note-taking `/better-compact` command, and asks before an automatic compaction
-runs.
+note-taking `/better-compact` command, and puts a per-session switch for
+automatic compaction in the composer.
 
 The shipped backend summarizes a conversation into an eight-section portrait of
 the whole session. That shape globalizes: it says what the session was about, not
@@ -23,16 +23,29 @@ original wording. One model call produces the whole checkpoint.
 - **Segmented checkpoints** — the three-section summary above, sized against the
   region it replaces. Default target ratio 1:18, clamped to `[15, 20]`; the budget
   is `clamp(regionTokens / targetRatio, minSummaryTokens, 0.9 × maxTokens)`.
+- **A per-session auto-compaction switch** — a small pill in the composer tool row
+  reads `自动压缩 开` or `自动压缩 关`. New sessions default to **on**: at 30% of
+  the window the engine compacts right away and no longer stops to ask. Click it
+  off and that session stops compacting automatically at the threshold and stops
+  asking too; only the manual command is left. Click again to turn it back on.
+  The value is stored per session in `~/.dsh/better-compact-sessions.json`,
+  survives restarts, and switching session A off does not touch session B. It is
+  read on every automatic pass, so a click applies to the next step of a turn
+  that is already running.
 - **`/better-compact [note]`** — runs beside the shipped `/compact` (which stays
-  registered and untouched) and carries an optional note for the summarizer. The
-  command's result row is expandable and shows the checkpoint it just produced.
-  (The Web UI renders its dedicated compaction card only for a command literally
-  named `compact`, so a generic command row is how this one becomes readable.)
-- **Ask before compacting** — before an automatic pass, one card asks whether to
-  compact now and what the summarizer should be reminded of. The wait is
-  `askTimeoutMs` (60 s). Only an explicit "later" postpones the pass; a timeout,
-  a skipped question, or no window all continue with compaction and no note,
-  because not compacting is what overflows the window.
+  registered and untouched) and carries an optional note for the summarizer. It
+  still works with the switch off: only automatic compaction is switched off, the
+  manual command is always there. The command's result row is expandable and
+  shows the checkpoint it just produced. (The Web UI renders its dedicated
+  compaction card only for a command literally named `compact`, so a generic
+  command row is how this one becomes readable.)
+- **Asking first is still available, as an opt-in** — `askBeforeCompact` now
+  defaults to `false`. Set it explicitly back to `true` and, while a session's
+  switch is on, one card asks again before an automatic pass whether to compact
+  now and what the summarizer should be reminded of. The wait is `askTimeoutMs`
+  (60 s). Only an explicit "later" postpones the pass; a timeout, a skipped
+  question, or no window all continue with compaction and no note, because not
+  compacting is what overflows the window. With the switch off nothing is asked.
 - **Stall watchdog and retry** — a provider's own stream idle timeout is measured
   in minutes. This backend watches the stream itself: a long wait for the first
   byte (`firstTokenTimeoutMs`, default 180 s) is tolerated, a silence after the
@@ -94,7 +107,7 @@ Keys owned by this backend:
 |---|---|---|
 | `targetRatio` | `18` | desired compression ratio, accepted range `[15, 20]` |
 | `minSummaryTokens` | `1200` | floor for the dynamic budget |
-| `askBeforeCompact` | `true` | ask before an automatic compaction |
+| `askBeforeCompact` | `false` | `true` makes an automatic pass in a switched-on session show the question card again; by default it compacts without asking, and the session switch decides |
 | `askTimeoutMs` | `60000` | how long that question waits before compaction proceeds without a note |
 | `declineCooldownMs` | `60000` | how long an explicit "later" suppresses asking again |
 | `runLog` | `true` | append one record per summarization attempt to `~/.dsh/better-compact-runs.jsonl` |
@@ -111,8 +124,11 @@ call.
 `package.json` declares `dsh.bundle.patch`; `cordis.patch.yml` is the whole
 composition:
 
-- it inserts one Host row, `better-compact-host`, named `better-dsh-compact`
-  (an inert module — the engine is mounted per preset);
+- it inserts one Host row, `better-compact-host`, named `better-dsh-compact`: it
+  gives the package a resolvable name, hands the browser half (`client.js`) to
+  `dsh-client-modules`, and registers the switch route
+  `GET/POST /api/better-compact/switch`. The engine itself is not on this row; it
+  is mounted per preset;
 - it overrides the four shipped agent presets `standard`, `ptc`, `minimal`,
   `cordis`: each declaration is restated with its full plugin list and exactly two
   changes — `compaction-basic` becomes `better-dsh-compact/engine`, and the
@@ -129,23 +145,36 @@ truncates tool results before the summarizer sees them.
 
 | Method | Why |
 |---|---|
+| `compactIfNeeded()` | the gate for automatic compaction: both automatic triggers enter here, it reads the session switch, and when the switch is off it returns `null` before the base engine runs — no compaction and no question. Manual `compactNow` does not pass through it |
 | `summarize()` | three-section instruction, ratio-targeted budget, one call, retry without tool schemas when the model answers with a tool call |
-| `compactRegion()` | the one place both automatic triggers pass through; asks the user and installs a pending note before the base engine reads it |
+| `compactRegion()` | reached while a session is switched on: asks only when `askBeforeCompact: true` was set explicitly, and installs a pending note before the base engine reads it |
 | `streamSummary()` | two-phase idle watchdog and retry around `ctx.llm.stream()` |
 
 Trigger policy, retention, transactions, the compaction lock and the shrink guard
 stay with the base engine.
 
+The browser half is one small React component registered through
+`ctx.slots.register` on `conversation.input.left` (the composer tool row). It
+reads the switch by `sessionId` and writes on click. If the read fails it disables
+itself and reads unavailable; if a save fails it keeps the last confirmed state,
+shows `重试` and puts the reason in `title`, so it never pretends the flip
+worked. It only issues same-origin `fetch` requests; the route only accepts
+`application/json` POSTs and only reads or writes the plugin's own preference
+file.
+
 ## Files
 
 ```
+client.js          browser half: the 自动压缩 switch in the composer tool row
 lib/index.js       the engine (extends BasicCompactionEngine)
+lib/switches.js    per-session switch store, default on, persisted to ~/.dsh/better-compact-sessions.json
+lib/route.js       GET/POST /api/better-compact/switch
+lib/host.js        exact-name Host row: registers the route, exposes ./client
 lib/prompt.js      instruction, budget math (pure, no DSH imports)
 lib/validate.js    output validation — warns, never fails a compaction (pure)
-lib/approval.js    questions and answer policy for the pre-compaction ask (pure)
+lib/approval.js    questions and answer policy for the opt-in pre-compaction ask (pure)
 lib/stall.js       retry policy and stream statistics (pure)
 lib/command.js     /better-compact
-lib/host.js        inert Host row so the package manifest resolves
 diagnose.js        read-only host diagnostic (optional, dev)
 cordis.patch.yml   bundle patch: Host row + four preset overrides
 locale/, icon.svg  Plugin Manager display metadata
@@ -156,10 +185,11 @@ test/              node:test unit tests + behavioural and load checks
 ## Verify
 
 ```powershell
-npm test            # 57 unit tests over the pure modules
-npm run test:approval   # 21 behavioural checks driving the real engine methods
-npm run smoke       # 11 load checks against the installed base engine
-npm run verify      # all three
+npm test                # 78 unit tests: pure modules, switch store, HTTP route, Host wiring
+npm run test:approval   # 21 behavioural checks driving the real engine methods (explicit askBeforeCompact: true path)
+npm run test:switch     # 20 behavioural checks: default compacts without asking, off skips both automatic triggers without asking, per-session persistence, manual command and its note unaffected
+npm run smoke           # 11 load checks against the installed base engine
+npm run verify          # all of the above
 ```
 
 ## Limits
@@ -179,6 +209,15 @@ npm run verify      # all three
   model call to read its entire history. A stalling provider is retried, not
   resumed: an abandoned attempt produces nothing and the next attempt starts over.
 - **`/better-compact` does not ask** — the command argument is the note.
+- **The switch lives in the desktop/Web composer.** Hosts without a `webServer`
+  (plain CLI, TUI) have no control and behave as if it were on. The preference is
+  local only and is not part of the session log, so another machine starts on.
+- **Off really means no automatic compaction.** Both automatic entries go through
+  `compactIfNeeded` — the per-step pressure pass and the recovery after a request
+  overflows the window — and both are skipped, with no question, while the switch
+  is off. The price is that you have to remember `/better-compact` when the window
+  fills up; the manual command, `/compact`, the session and other plugins are
+  unaffected.
 
 ## License
 

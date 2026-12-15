@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Segmented compaction",
-    "description": "Replaces the default eight-section summary with a three-section checkpoint (EVENTS, PROCESS, ANCHORS) that keeps what each turn decided, and adds /better-compact with an optional note for the summarizer.",
+    "description": "Replaces the default eight-section summary with a three-section checkpoint (EVENTS, PROCESS, ANCHORS) that keeps what each turn decided; adds a per-session auto-compaction switch in the composer, so reaching the threshold compacts without asking or stays manual, and /better-compact with an optional note for the summarizer.",
     "detail": "docs/DETAIL.md"
   }
 }
