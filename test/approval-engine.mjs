@@ -14,7 +14,8 @@ import { join } from 'node:path'
 
 // Keep the real per-session switch store out of the user's ~/.dsh: with a fresh
 // DSH_HOME every session id below is unrecorded, so the engine's automatic gate
-// is open and these checks exercise the explicit askBeforeCompact: true path.
+// is open and these checks exercise the default ask-first path
+// (`askBeforeCompact` resolves to true).
 process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'better-compact-approval-'))
 
 import SegmentedCompactionEngine from '../lib/index.js'

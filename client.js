@@ -123,8 +123,8 @@ window.__ModuleLoader__.load({
           : failed
             ? `保存失败：${problem}。这个会话目前仍是「${on ? '开' : '关'}」，点击重试。`
             : on
-              ? '自动压缩已开启：上下文到 30% 直接压缩，不再询问。点击关闭本会话的自动压缩。'
-              : '自动压缩已关闭：本会话到 30% 不会自动压缩，也不会询问。需要时用 /better-compact [备注] 手动压缩。点击开启。'
+              ? '自动压缩已开启：上下文到 30% 会先询问是否现在压缩，可附一句给摘要器的备注（最多等 60 秒）。点击关闭本会话的自动压缩。'
+              : '自动压缩已关闭：到 30% 不会自动压缩，也不会询问；只用 /better-compact [备注] 手动压缩。点击开启。'
 
       const buttonStyle = Object.assign({}, BUTTON_BASE, {
         background: hover && !disabled

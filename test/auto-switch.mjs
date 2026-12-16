@@ -3,11 +3,13 @@
  *
  * The unit tests cover the store and the route; this file drives the real
  * engine prototype with the real store, pointed at a temp DSH_HOME:
- *   - default: automatic passes go through, and no question is asked;
- *   - switched off: automatic passes return "nothing ran" before any work;
- *   - switched back on: the next pass runs again, without a restart;
+ *   - default: automatic passes ask one card (compact now/later + optional note)
+ *     before summarizing;
+ *   - switched off: automatic passes return "nothing ran" before any work and
+ *     never ask;
+ *   - switched back on: the next pass asks again, without a restart;
  *   - manual /better-compact still works with the switch off and keeps its note;
- *   - `askBeforeCompact: true` explicitly set still asks, as before.
+ *   - an explicit `askBeforeCompact: false` is the only way to compact silently.
  */
 
 import assert from 'node:assert/strict'
@@ -51,20 +53,29 @@ function engineThis(segmented = resolveOwnConfig({})) {
 const agentA = { session: { id: 'switch-session-a' } }
 const agentB = { session: { id: 'switch-session-b' } }
 
-// 1. Default configuration no longer asks.
+// 1. Default configuration asks first: one card, decision plus optional note.
 {
   const options = resolveOwnConfig({})
-  check('askBeforeCompact defaults to false', options.askBeforeCompact === false)
+  check('askBeforeCompact defaults to true', options.askBeforeCompact === true)
 
   const asked = []
   const self = engineThis(options)
-  self.ctx.get = name => (name === 'userQuestions' ? { ask: (request) => { asked.push(request); return Promise.resolve({ answers: [] }) } } : undefined)
+  self.ctx.get = name => (name === 'userQuestions' ? {
+    ask: (request) => {
+      asked.push(request)
+      return Promise.resolve({ answers: [
+        { id: 'compact-decision', selected: ['现在压缩'] },
+        { id: 'compact-note', selected: [], custom: '先问再压仍然生效' },
+      ] })
+    },
+  } : undefined)
   self.ctx.tokenMeter = { measure: () => ({ totalTokens: 312_000 }) }
   const verdict = await proto.requestApproval.call(self, agentA, undefined)
-  check('with defaults an automatic pass does not ask', verdict.decision === 'proceed' && asked.length === 0, verdict.reason)
+  check('with defaults an automatic pass asks one two-question card', asked.length === 1 && asked[0].questions.length === 2)
+  check('the default ask proceeds and returns the user note', verdict.decision === 'proceed' && verdict.hint === '先问再压仍然生效', `${verdict.reason}:${String(verdict.hint)}`)
 }
 
-// 2. An explicit askBeforeCompact: true is still honoured.
+// 2. An explicit askBeforeCompact: true is honoured (and remains the default).
 {
   const options = resolveOwnConfig({ askBeforeCompact: true, askTimeoutMs: 5000 })
   check('explicit askBeforeCompact: true survives resolution', options.askBeforeCompact === true)
@@ -75,6 +86,17 @@ const agentB = { session: { id: 'switch-session-b' } }
   const verdict = await proto.requestApproval.call(self, agentA, undefined)
   check('explicit true still asks one card', asked.length === 1 && asked[0].questions.length === 2)
   check('explicit true still returns the note', verdict.hint === '显式询问仍可带备注')
+}
+
+// 2b. Only an explicit false can silence the automatic question.
+{
+  const options = resolveOwnConfig({ askBeforeCompact: false })
+  check('explicit askBeforeCompact: false survives resolution', options.askBeforeCompact === false)
+  let asks = 0
+  const self = engineThis(options)
+  self.ctx.get = name => (name === 'userQuestions' ? { ask: () => { asks += 1; return Promise.resolve({ answers: [] }) } } : undefined)
+  const verdict = await proto.requestApproval.call(self, agentA, undefined)
+  check('explicit false compacts without asking', verdict.decision === 'proceed' && verdict.hint === undefined && asks === 0 && verdict.reason === 'disabled', verdict.reason)
 }
 
 // Gate tests: stub the base's compactIfNeeded so "did the pass get through" is observable.
@@ -89,13 +111,13 @@ const agentB = { session: { id: 'switch-session-b' } }
     const self = engineThis()
     const signal = new AbortController().signal
 
-    // 3. Default (never toggled): automatic pass goes through without asking.
-    let askedInApproval = 0
-    self.ctx.get = name => (name === 'userQuestions' ? { ask: () => { askedInApproval += 1; return Promise.resolve({ answers: [] }) } } : undefined)
+    // 3. Default (never toggled): the automatic pass reaches the base engine.
+    // On a reached threshold that engine calls compactRegion(), which asks the
+    // user by default (default resolution and the real ask are covered above).
+    self.ctx.get = name => (name === 'userQuestions' ? { ask: () => { throw new Error('the gate itself must not ask') } } : undefined)
     const onResult = await proto.compactIfNeeded.call(self, agentA, 'pressure', signal)
     check('default session: automatic pressure pass runs', calls.length === 1 && calls[0].trigger === 'pressure')
     check('default session: the base receives the same agent and signal', calls[0]?.signal === signal && onResult?.summarySeq === 2)
-    check('default session: no approval question is involved', askedInApproval === 0)
 
     const overflow = await proto.compactIfNeeded.call(self, agentA, 'context-overflow', signal)
     check('default session: context-overflow recovery passes through too', calls.length === 2 && overflow !== null)
@@ -145,6 +167,63 @@ const agentB = { session: { id: 'switch-session-b' } }
     sessionSwitches.setAuto('switch-session-a', true)
   } finally {
     base.compactIfNeeded = original
+  }
+}
+
+// 9. DSH 0.3.0-rc.2 model-switch pressure calls compactPressure() directly.
+// Drive the real pre-step handler registered by the installed base engine and
+// stub only the base pressure method: off must never reach it; on must.
+{
+  const originalPressure = base.compactPressure
+  const reached = []
+  base.compactPressure = async function stub(agent, header, signal, requireBelowThreshold) {
+    reached.push({ sessionId: agent.session.id, header, signal, requireBelowThreshold })
+    return { shadowedSeqs: [], shadowedRange: { start: 1, end: 1 }, shadowedTokenCount: 0 }
+  }
+  try {
+    check('base exposes compactPressure() for the model-switch regression', typeof originalPressure === 'function')
+    const handlers = new Map()
+    const ctx = {
+      reflect: { provide() {} },
+      sessionProjections: { register: () => Promise.resolve({ stateOf: () => undefined }) },
+      on(event, handler) { handlers.set(event, handler) },
+      get() { return undefined },
+      logger: { info() {}, warn() {} },
+    }
+    const engine = new SegmentedCompactionEngine(ctx, {
+      auto: true,
+      thresholdRatio: 0.30,
+    })
+    const preStep = handlers.get('agent/pre-step')
+    check('installed base registered a real pre-step handler for the regression', typeof preStep === 'function')
+    const signal = new AbortController().signal
+    const makeAgent = () => ({
+      session: {
+        id: agentA.session.id,
+        surface: { replaceGeneration: 0 },
+        requestHeader: () => ({ config: { provider: 'p', model: 'large' } }),
+      },
+    })
+    let nextCalls = 0
+    const next = async () => { nextCalls += 1 }
+    const switchModel = () => preStep({
+      agent: makeAgent(),
+      signal,
+      modelSelection: { provider: 'p', model: 'small' },
+    }, next)
+
+    sessionSwitches.setAuto(agentA.session.id, false)
+    check('switched off: model-switch pre-step returns normally', (await switchModel()) === undefined && nextCalls === 1)
+    check('switched off: model-switch pressure never reaches the base engine', reached.length === 0)
+
+    sessionSwitches.setAuto(agentA.session.id, true)
+    await switchModel()
+    check('switched on: model-switch pressure reaches the base engine once', reached.length === 1 && reached[0]?.sessionId === agentA.session.id)
+    check('switched on: the model-switch force flag survives the gate', reached[0]?.requireBelowThreshold === true && reached[0]?.signal === signal && nextCalls === 2)
+    check('the engine instance uses the default ask-first setting', engine.segmented.askBeforeCompact === true)
+    sessionSwitches.setAuto(agentA.session.id, true)
+  } finally {
+    base.compactPressure = originalPressure
   }
 }
 

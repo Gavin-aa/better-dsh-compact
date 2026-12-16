@@ -154,7 +154,7 @@ describe('resolveOwnConfig', () => {
 
   it('defaults the approval knobs', () => {
     const resolved = resolveOwnConfig({})
-    assert.equal(resolved.askBeforeCompact, false)
+    assert.equal(resolved.askBeforeCompact, true)
     assert.equal(resolved.askTimeoutMs, 60_000)
     assert.equal(resolved.declineCooldownMs, 60_000)
     assert.equal(resolved.runLog, true)

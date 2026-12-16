@@ -20,6 +20,10 @@ const proto = BasicCompactionEngine.prototype
 check('base exposes summarize() (dynamic dispatch target)', typeof proto.summarize === 'function')
 check('plugin overrides summarize()', Plugin.prototype.summarize !== proto.summarize)
 check('base exposes compactIfNeeded()', typeof proto.compactIfNeeded === 'function')
+check('plugin overrides compactIfNeeded()', Plugin.prototype.compactIfNeeded !== proto.compactIfNeeded)
+if (typeof proto.compactPressure === 'function') {
+  check('plugin overrides compactPressure() (model-switch gate)', Plugin.prototype.compactPressure !== proto.compactPressure)
+}
 check('base exposes compactNow()', typeof proto.compactNow === 'function')
 check('base exposes compactRegion()', typeof proto.compactRegion === 'function')
 

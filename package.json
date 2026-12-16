@@ -4,7 +4,7 @@
   "engines": {
     "dsh": ">=0.3.0-rc.1 <0.4.0-0"
   },
-  "description": "Segmented compaction backend for DeepSeek Harness: EVENTS + PROCESS + ANCHORS checkpoints, a per-session auto-compaction switch in the composer, and /better-compact with an optional note",
+  "description": "Segmented compaction backend for DeepSeek Harness: EVENTS + PROCESS + ANCHORS checkpoints, a per-session auto-compaction switch in the composer (on asks first with an optional note, off leaves only manual commands), and /better-compact with an optional prompted note",
   "type": "module",
   "main": "lib/host.js",
   "exports": {
@@ -42,7 +42,7 @@
     }
   },
   "scripts": {
-    "test": "node --test test/prompt.test.js test/validate.test.js test/config.test.js test/approval.test.js test/stall.test.js test/switches.test.js test/route.test.js",
+    "test": "node --test test/prompt.test.js test/validate.test.js test/config.test.js test/approval.test.js test/command.test.js test/stall.test.js test/switches.test.js test/route.test.js",
     "test:approval": "node test/approval-engine.mjs",
     "test:switch": "node test/auto-switch.mjs",
     "smoke": "node test/load-smoke.mjs",
