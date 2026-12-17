@@ -119,27 +119,64 @@ test('other methods, other paths and the bare prefix answer JSON errors', async 
   })
 })
 
-test('the Host row registers the prefix route on webServer and hands back its disposer', () => {
-  const registered = []
-  let disposed = 0
-  const effects = []
+test('the Host row waits for webServer, then registers the prefix route and hands back its disposer', () => {
+  let mounted
   const ctx = {
-    get: name => (name === 'webServer' ? { register: (route) => { registered.push(route); return () => { disposed += 1 } } } : undefined),
-    effect: (fn) => { effects.push(fn()) },
+    inject(names, callback) {
+      assert.deepEqual(names, ['webServer'])
+      mounted = callback
+    },
   }
   apply(ctx)
+  assert.equal(typeof mounted, 'function')
+  // No effect or registration can happen before the injected service arrives.
+
+  const registered = []
+  const disposed = []
+  const disposers = []
+  const effects = []
+  mounted({
+    webServer: {
+      register(route) {
+        registered.push(route)
+        return () => { disposed.push(route) }
+      },
+    },
+    effect(fn, label) {
+      effects.push(label)
+      const disposer = fn()
+      disposers.push(disposer)
+      return disposer
+    },
+  })
   assert.equal(registered.length, 1)
   assert.equal(registered[0].kind, 'prefix')
   assert.equal(registered[0].path, ROUTE_PREFIX)
   assert.equal(typeof registered[0].handler, 'function')
-  assert.equal(effects.length, 1)
-  effects[0]()
-  assert.equal(disposed, 1)
+  assert.deepEqual(effects, ['better-dsh-compact switch route'])
+  assert.equal(disposers.length, 1)
+  assert.equal(disposed.length, 0)
+  disposers[0]()
+  assert.equal(disposed.length, 1)
+
+  // A replacement web server runs the injected callback again and gets its own
+  // registration; Cordis owns disposing the old child scope.
+  const second = []
+  mounted({
+    webServer: { register: route => { second.push(route); return () => {} } },
+    effect(fn) { return fn() },
+  })
+  assert.equal(second.length, 1)
 })
 
-test('the Host row applies without throwing when the profile has no web server', () => {
-  let effects = 0
-  const ctx = { get: () => undefined, effect: () => { effects += 1 } }
-  apply(ctx)
-  assert.equal(effects, 0)
+test('the Host row applies without throwing when no web server is ever available', () => {
+  let injected = 0
+  const ctx = {
+    inject(names) {
+      assert.deepEqual(names, ['webServer'])
+      injected += 1
+    },
+  }
+  assert.doesNotThrow(() => apply(ctx))
+  assert.equal(injected, 1)
 })

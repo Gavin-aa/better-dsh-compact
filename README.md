@@ -75,7 +75,7 @@ token 是数出来的，不是估的：以服务商回报的 usage 为准，**�
 
 `package.json` 声明 `dsh.bundle.patch`，`cordis.patch.yml` 就是全部接线：
 
-- 插入一个 Host 行 `better-compact-host`（名字是 `better-dsh-compact`）：它给包一个可解析的名字，把浏览器那半（`client.js`）交给 `dsh-client-modules` 加载，并注册开关用的路由 `GET/POST /api/better-compact/switch`。引擎本身不在这行上，按预设挂；
+- 插入一个 Host 行 `better-compact-host`（名字是 `better-dsh-compact`）：它给包一个可解析的名字，把浏览器那半（`client.js`）交给 `dsh-client-modules` 加载，并通过 `ctx.inject(['webServer'], …)` 等 Web 服务就绪后注册开关用的路由 `GET/POST /api/better-compact/switch`（Web 服务被替换时会自动重挂）。这里不能只在 `apply()` 里同步读一次 `webServer`：冷启动时这一行可能先于 Web 服务激活，读到 `undefined` 就直接返回，路由永远不出现，输入框里便会一直显示「自动压缩 不可用」/ HTTP 404。引擎本身不在这行上，按预设挂；
 - 覆盖出厂的四套预设 `standard`、`ptc`、`minimal`、`cordis`：每份声明原样重述一遍插件列表，只改两处——`compaction-basic` 换成 `better-dsh-compact/engine`，工具结果裁剪器从组里去掉。
 
 为什么要重述而不能原地改：出厂声明在只读的 `app.asar` 里，而运行期改声明会被注册表拒（同一个预设 id 不能注册第二次）。工具结果裁剪器必须一起去掉——基座引擎通过 `ctx.get('toolResultPruner')` 读它，它会在摘要器看到之前把工具结果截短。

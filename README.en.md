@@ -134,9 +134,13 @@ composition:
 
 - it inserts one Host row, `better-compact-host`, named `better-dsh-compact`: it
   gives the package a resolvable name, hands the browser half (`client.js`) to
-  `dsh-client-modules`, and registers the switch route
-  `GET/POST /api/better-compact/switch`. The engine itself is not on this row; it
-  is mounted per preset;
+  `dsh-client-modules`, and mounts the switch route
+  `GET/POST /api/better-compact/switch` after the web server becomes available
+  through `ctx.inject(['webServer'], …)` (so a replaced server is remounted too).
+  Reading `webServer` once synchronously inside `apply()` is not safe: on a cold
+  start this row can activate first, see `undefined`, return early, and never
+  register the route; the composer pill then stays at "自动压缩 不可用" / HTTP 404.
+  The engine itself is not on this row; it is mounted per preset;
 - it overrides the four shipped agent presets `standard`, `ptc`, `minimal`,
   `cordis`: each declaration is restated with its full plugin list and exactly two
   changes — `compaction-basic` becomes `better-dsh-compact/engine`, and the

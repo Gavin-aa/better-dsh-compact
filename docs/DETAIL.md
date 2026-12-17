@@ -90,7 +90,13 @@ silent automatic compaction while its session switch is on.
 
 ### How the browser half talks to the engine
 
-The bundle's Host row registers `/api/better-compact/switch` on `ctx.webServer`.
+The bundle's Host row waits for `webServer` via `ctx.inject(['webServer'], …)`
+and only then registers `/api/better-compact/switch` on that scoped context. The
+deferred mount matters on a cold start: the Host row can activate before the web
+server service exists, so reading it once synchronously in `apply()` would skip
+registration for the whole process and the composer pill would report
+`HTTP 404` / `不可用` even while automatic compaction still works. The dynamic
+injection also remounts the route if the web server is replaced.
 `GET ?sessionId=…` returns `{ ok, sessionId, auto }`; `POST` with
 `content-type: application/json` and `{ sessionId, auto }` stores the value and
 returns what was actually saved. The route validates the id and the boolean,
